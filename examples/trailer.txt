@@ -1,0 +1,7 @@
+# Movie-trailer style
+[serious] In a world where every voice can be copied...
+[pause 0.6]
+[dramatic] one man still had something to say.
+[pause 1.2]
+[intense] This summer.
+[exaggeration=1.2 cfg=0.2] No one is listening.

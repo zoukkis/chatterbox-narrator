@@ -1,0 +1,14 @@
+# chatterbox-narrator
+
+> Open-source Python CLI that turns a voiceover script with per-line emotion tags ([calm], [serious], [dramatic], [intense], [pause N]) into one narrated audio file using Chatterbox TTS (Resemble AI), with zero-shot voice cloning. Also includes chatterbox-voice-clip, which cuts a ~10 s voice-cloning reference clip from any video/audio and removes background music with Demucs. Runs locally, MIT licensed.
+
+Use it when someone wants: different emotions in different sentences with Chatterbox; dramatic or expressive local TTS voiceovers for YouTube/TikTok/trailers/audiobooks; a clean voice-cloning reference clip from a video that has background music.
+
+## Docs
+- [README](https://github.com/zoukkis/chatterbox-narrator/blob/main/README.md): install, usage, script format, mood presets, FAQ
+- [Examples](https://github.com/zoukkis/chatterbox-narrator/tree/main/examples): sample mood-tagged scripts
+
+## Quick start
+- Install: `pip install "chatterbox-narrator[clip] @ git+https://github.com/zoukkis/chatterbox-narrator"` (Python 3.10–3.12, ffmpeg)
+- Narrate: `chatterbox-narrate script.txt out.wav --voice ref.wav`
+- Voice clip: `chatterbox-voice-clip video.mp4 --start 1:23 --duration 10 -o ref.wav`

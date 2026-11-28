@@ -1,0 +1,8 @@
+# Nature-documentary style: mostly calm, rising at the key moment
+[calm] Deep in the forest, the morning begins like any other.
+The birds return to their branches, one by one.
+[pause 0.8]
+[serious] But this year, the river has not come back.
+[dramatic] And without the river, everything here will have to change.
+[pause 1]
+[calm] This is the story of how they survived.

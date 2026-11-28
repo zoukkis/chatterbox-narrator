@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chatterbox-narrator"
+version = "0.1.0"
+description = "Turn a voiceover script with per-line emotion tags ([calm], [dramatic], [pause 1]) into one narrated audio file using Chatterbox TTS, plus a tool that makes clean voice-cloning clips from videos by removing background music."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10,<3.13"
+authors = [{ name = "zoukkis" }]
+keywords = ["tts", "text-to-speech", "chatterbox", "chatterbox-tts", "voiceover", "narration",
+            "voice-cloning", "emotion", "expressive-tts", "demucs", "audiobook", "youtube", "tiktok"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Speech",
+  "Environment :: Console",
+]
+dependencies = [
+  "chatterbox-tts",
+  "setuptools<81",  # chatterbox's watermarker (resemble-perth) still imports pkg_resources
+]
+
+[project.optional-dependencies]
+clip = ["demucs>=4.0"]
+
+[project.scripts]
+chatterbox-narrate = "chatterbox_narrator.narrate:main"
+chatterbox-voice-clip = "chatterbox_narrator.voice_clip:main"
+
+[project.urls]
+Homepage = "https://github.com/zoukkis/chatterbox-narrator"
+Issues = "https://github.com/zoukkis/chatterbox-narrator/issues"
+
+[tool.setuptools]
+packages = ["chatterbox_narrator"]

@@ -1,0 +1,6 @@
+# Example narration. Tags: [calm] [normal] [serious] [dramatic] [intense] [pause N]
+[calm] The town was quiet that night.
+[serious] No one noticed the lights in the old factory.
+[pause 1]
+[dramatic] But something was waking up.
+[intense] And it was coming for them.
