@@ -12,53 +12,70 @@ Script format (one segment per line):
   # lines starting with # are comments
 
 A line without a tag keeps the previous mood. A blank line adds a short pause.
+
+Each rendered line is cached, so running again after an edit or a crash only
+generates the lines that changed. Use --no-cache to always render everything.
 """
-import argparse, random, re, sys
-import numpy as np
-import torch
-import torchaudio as ta
-from chatterbox.tts import ChatterboxTTS
+from __future__ import annotations
 
-MOODS = {
-    #            exaggeration, cfg (lower = slower, weightier), temperature
-    "calm":     (0.30, 0.55, 0.7),
-    "normal":   (0.50, 0.50, 0.8),
-    "serious":  (0.45, 0.40, 0.7),
-    "dramatic": (0.80, 0.30, 0.8),
-    "intense":  (1.05, 0.25, 0.8),
-}
+import argparse
+import random
+import sys
+from pathlib import Path
+
+from chatterbox_narrator.cache import LineCache, default_dir, engine_version, file_digest, line_key, line_seed
+from chatterbox_narrator.script import MOODS, Pause, Say, ScriptError, parse
+
 GAP = 0.35          # silence between segments (seconds)
-BLANK_PAUSE = 0.6   # silence for a blank line
 
-def parse(path):
-    segs, mood = [], dict(zip(("exaggeration", "cfg", "temperature"), MOODS["normal"]))
-    for n, raw in enumerate(open(path, encoding="utf-8"), 1):
-        line = raw.strip()
-        if line.startswith("#"):
-            continue
-        if not line:
-            segs.append(("pause", BLANK_PAUSE)); continue
-        m = re.match(r"^\[([^\]]+)\]\s*(.*)$", line)
-        text = line
-        if m:
-            tag, text = m.group(1).strip().lower(), m.group(2).strip()
-            if tag.startswith("pause"):
-                parts = tag.split()
-                segs.append(("pause", float(parts[1]) if len(parts) > 1 else 1.0))
-                if not text: continue
-            elif tag in MOODS:
-                mood = dict(zip(("exaggeration", "cfg", "temperature"), MOODS[tag]))
-            else:
-                mood = dict(mood)
-                for k, v in re.findall(r"(\w+)\s*=\s*([\d.]+)", tag):
-                    if k not in mood:
-                        sys.exit(f"line {n}: unknown setting '{k}' (use exaggeration, cfg, temperature)")
-                    mood[k] = float(v)
-                if not re.findall(r"(\w+)\s*=", tag):
-                    sys.exit(f"line {n}: unknown tag [{tag}]. Moods: {', '.join(MOODS)}, or [pause N]")
-        if text:
-            segs.append(("say", text, dict(mood)))
-    return segs
+
+def render(segs, get_model, *, seed: int, voice_digest: str, device: str, cache: LineCache,
+           engine: str = "", log=print):
+    """Generate every Say segment (or take it from the cache) and join them with pauses.
+
+    get_model is called only if some line is not cached, so a fully cached re-run
+    never loads the multi-GB model.
+    """
+    import numpy as np
+    import torch
+
+    says = [s for s in segs if isinstance(s, Say)]
+    total, model, sr, hits, wavs = len(says), None, None, 0, {}
+    for i, s in enumerate(says, 1):
+        m = s.mood
+        ls = line_seed(seed, s.text)
+        key = line_key(s.text, m, ls, voice_digest, device, engine)
+        hit = cache.load(key)
+        if hit is not None and sr not in (None, hit[1]):
+            hit = None  # rendered at another sample rate: can't be joined
+        if hit is not None:
+            log(f"[{i}/{total}] cached  {s.text}", flush=True)
+            wav, sr = hit
+            hits += 1
+        else:
+            log(f"[{i}/{total}] exag={m['exaggeration']:.2f} cfg={m['cfg']:.2f}  {s.text}", flush=True)
+            if model is None:
+                model = get_model()
+            torch.manual_seed(ls); random.seed(ls); np.random.seed(ls)
+            wav = model.generate(s.text, exaggeration=m["exaggeration"], cfg_weight=m["cfg"],
+                                 temperature=m["temperature"]).cpu()
+            sr = model.sr
+            cache.save(key, wav, sr)
+        wavs[id(s)] = wav
+    if hits:
+        log(f"{hits}/{total} lines reused from cache")
+    if sr is None:
+        raise ValueError("nothing to say")
+
+    gap = torch.zeros(1, int(GAP * sr))
+    pieces = []
+    for s in segs:
+        if isinstance(s, Pause):
+            pieces.append(torch.zeros(1, int(s.seconds * sr)))
+        else:
+            pieces += [wavs[id(s)], gap]
+    return torch.cat(pieces, dim=1), sr
+
 
 def main():
     ap = argparse.ArgumentParser(
@@ -68,29 +85,46 @@ def main():
     ap.add_argument("script"); ap.add_argument("out")
     ap.add_argument("--voice", help="reference clip to clone (about 10 s, clean speech)")
     ap.add_argument("--seed", type=int, default=42, help="same seed = same result")
-    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=None, help="cuda or cpu (default: cuda if available)")
+    ap.add_argument("--cache-dir", type=Path, default=None,
+                    help=f"where rendered lines are kept (default {default_dir()})")
+    ap.add_argument("--no-cache", action="store_true", help="render every line again and keep nothing")
     a = ap.parse_args()
 
-    segs = parse(a.script)
-    model = ChatterboxTTS.from_pretrained(device=a.device)
-    if a.voice:
-        model.prepare_conditionals(a.voice)
-    sr, gap, pieces = model.sr, torch.zeros(1, int(GAP * model.sr)), []
-    total = sum(s[0] == "say" for s in segs)
-    i = 0
-    for s in segs:
-        if s[0] == "pause":
-            pieces.append(torch.zeros(1, int(s[1] * sr))); continue
-        i += 1
-        text, m = s[1], s[2]
-        print(f"[{i}/{total}] exag={m['exaggeration']:.2f} cfg={m['cfg']:.2f}  {text}", flush=True)
-        seed = a.seed + i
-        torch.manual_seed(seed); random.seed(seed); np.random.seed(seed)
-        wav = model.generate(text, exaggeration=m["exaggeration"], cfg_weight=m["cfg"],
-                             temperature=m["temperature"]).cpu()
-        pieces += [wav, gap]
-    ta.save(a.out, torch.cat(pieces, dim=1), sr)
+    # Check the whole script before loading a multi-GB model.
+    try:
+        segs = parse(a.script)
+    except ScriptError as e:
+        sys.exit(f"{a.script}: {e}")
+    except OSError as e:
+        sys.exit(f"can't read script: {e}")
+    if not any(isinstance(s, Say) for s in segs):
+        sys.exit(f"{a.script}: nothing to say")
+
+    import torch
+    import torchaudio as ta
+
+    device = a.device or ("cuda" if torch.cuda.is_available() else "cpu")
+
+    def load_model():
+        from chatterbox.tts import ChatterboxTTS
+
+        print(f"loading Chatterbox on {device}...", flush=True)
+        model = ChatterboxTTS.from_pretrained(device=device)
+        if a.voice:
+            model.prepare_conditionals(a.voice)
+        return model
+
+    cache = LineCache(None if a.no_cache else (a.cache_dir or default_dir()))
+    try:
+        voice_digest = file_digest(a.voice)
+    except OSError as e:
+        sys.exit(f"can't read voice clip: {e}")
+    audio, sr = render(segs, load_model, seed=a.seed, voice_digest=voice_digest,
+                       device=device, cache=cache, engine=engine_version())
+    ta.save(a.out, audio, sr)
     print("saved", a.out)
+
 
 if __name__ == "__main__":
     main()
