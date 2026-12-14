@@ -61,6 +61,10 @@ chatterbox-narrate script.txt out.wav --voice ref.wav --seed 7   # different tak
 chatterbox-narrate script.txt out.wav --device cpu          # no GPU
 ```
 
+**Re-runs only render what changed.** Every finished line is cached (in `~/.cache/chatterbox-narrator`, or `--cache-dir`). Fix one word, add a line or retune one mood and run again: only those lines are generated, and the rest are reused. If a long render crashes or you stop it, the next run carries on where it left off. When every line is cached the model is not loaded at all, so a re-run takes about two seconds. Use `--no-cache` to always render everything.
+
+Each line's seed comes from `--seed` and the line's text, not its position, so inserting a line doesn't change the takes of the lines around it.
+
 ### 2. Make a voice clip from a video (music removed)
 
 ```bash
@@ -95,7 +99,9 @@ Preset values (`exaggeration` / `cfg_weight` / `temperature`):
 | dramatic | 0.80 | 0.30 | 0.8 |
 | intense | 1.05 | 0.25 | 0.8 |
 
-Edit `MOODS` in `chatterbox_narrator/narrate.py` to change them or add your own.
+Edit `MOODS` in `chatterbox_narrator/script.py` to change them or add your own.
+
+The whole script is checked before the model loads, so a typo on the last line is reported at once, with its line number, instead of after minutes of rendering. Settings are range-checked (`cfg` 0–1, `exaggeration` 0–2, pauses up to 30 s).
 
 More examples are in [`examples/`](examples): `mystery.txt`, `documentary.txt` and `trailer.txt`.
 
@@ -121,6 +127,15 @@ Yes, it is free (MIT license), and everything runs locally. The only network use
 
 **Is the output watermarked?**
 Yes. Chatterbox adds Resemble AI's inaudible Perth watermark to every generated clip.
+
+## Development
+
+```bash
+pip install -e . pytest
+pytest
+```
+
+The tests use a fake TTS model, so they run in seconds on CPU and never download the Chatterbox weights.
 
 ## Responsible use
 

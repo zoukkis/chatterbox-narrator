@@ -35,3 +35,6 @@ Issues = "https://github.com/zoukkis/chatterbox-narrator/issues"
 
 [tool.setuptools]
 packages = ["chatterbox_narrator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
